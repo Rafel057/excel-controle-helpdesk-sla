@@ -1,0 +1,120 @@
+// ============================================================================
+// Script de Carga Qlik Sense - Gestao de Chamados de TI e SLA
+// Origem: bi/base_chamados_bi.csv (UTF-8 com BOM, separador ';')
+// ============================================================================
+
+// Configuracao regional padrao Brasil
+SET ThousandSep='.';
+SET DecimalSep=',';
+SET MoneyThousandSep='.';
+SET MoneyDecimalSep=',';
+SET MoneyFormat='R$ #.##0,00;R$ -#.##0,00';
+SET TimeFormat='hh:mm:ss';
+SET DateFormat='DD/MM/YYYY';
+SET TimestampFormat='DD/MM/YYYY hh:mm:ss';
+SET FirstWeekDay=6;
+SET BrokenWeeks=1;
+SET ReferenceDay=0;
+SET FirstMonthOfYear=1;
+SET CollationLocale='pt-BR';
+SET CreateSearchIndexOnReload=1;
+SET MonthNames='jan;fev;mar;abr;mai;jun;jul;ago;set;out;nov;dez';
+SET LongMonthNames='janeiro;fevereiro;março;abril;maio;junho;julho;agosto;setembro;outubro;novembro;dezembro';
+SET DayNames='seg;ter;qua;qui;sex;sáb;dom';
+SET LongDayNames='segunda-feira;terça-feira;quarta-feira;quinta-feira;sexta-feira;sábado;domingo';
+
+// ----------------------------------------------------------------------------
+// 1. Carga da Tabela Fato: Base_Chamados
+// ----------------------------------------------------------------------------
+Base_Chamados:
+LOAD
+    ID_Chamado,
+    Mes_Ref,
+    Categoria,
+    Prioridade,
+    Tecnico,
+    Timestamp#(Data_Abertura, 'YYYY-MM-DD hh:mm:ss')                                AS Data_Abertura,
+    Date(Floor(Timestamp#(Data_Abertura, 'YYYY-MM-DD hh:mm:ss')))                   AS Data_Abertura_Dia,
+    If(Len(Trim(Data_Fechamento)) > 0,
+        Timestamp#(Data_Fechamento, 'YYYY-MM-DD hh:mm:ss'),
+        Null())                                                                     AS Data_Fechamento,
+    Status,
+    Num#(Meta_SLA_Horas, '#0.0', '.')                                               AS Meta_SLA_Horas,
+    If(Len(Trim(Tempo_Resolucao_Horas)) > 0,
+        Num#(Tempo_Resolucao_Horas, '#0.0', '.'),
+        Null())                                                                     AS Tempo_Resolucao_Horas,
+    Status_SLA,
+    // Flags analiticos para expressoes de alta performance
+    If(Status = 'Resolvido', 1, 0)                                                  AS Flag_Resolvido,
+    If(Status <> 'Resolvido', 1, 0)                                                 AS Flag_Backlog,
+    If(Status_SLA = 'No Prazo', 1, 0)                                               AS Flag_No_Prazo,
+    If(Status_SLA = 'Fora do Prazo', 1, 0)                                          AS Flag_Fora_Prazo,
+    If(Match(Prioridade, 'Crítica', 'Alta') > 0, 1, 0)                              AS Flag_Critico_Alta,
+    If(Prioridade = 'Crítica', 1, 0)                                                AS Flag_Critico
+FROM [lib://DataFiles/base_chamados_bi.csv]
+(txt, utf8, embedded labels, delimiter is ';', msq);
+
+
+// ----------------------------------------------------------------------------
+// 2. Geracao da Dimensao Temporal: MasterCalendar
+// ----------------------------------------------------------------------------
+Temp_Limites_Data:
+LOAD
+    Min(Data_Abertura_Dia) AS Data_Min,
+    Max(Data_Abertura_Dia) AS Data_Max
+RESIDENT Base_Chamados;
+
+LET vDataMin = Num(Peek('Data_Min', 0, 'Temp_Limites_Data'));
+LET vDataMax = Num(Peek('Data_Max', 0, 'Temp_Limites_Data'));
+
+DROP TABLE Temp_Limites_Data;
+
+MasterCalendar:
+LOAD
+    Date($(vDataMin) + IterNo() - 1)                                                AS Data_Abertura_Dia,
+    Year(Date($(vDataMin) + IterNo() - 1))                                          AS Ano,
+    Num(Month(Date($(vDataMin) + IterNo() - 1)), '00')                              AS Mes_Num,
+    Month(Date($(vDataMin) + IterNo() - 1))                                         AS Mes_Abrev,
+    Dual(
+        Capitalize(Month(Date($(vDataMin) + IterNo() - 1))) & '/' & Year(Date($(vDataMin) + IterNo() - 1)),
+        MonthStart(Date($(vDataMin) + IterNo() - 1))
+    )                                                                               AS Mes_Ano,
+    Date(MonthStart(Date($(vDataMin) + IterNo() - 1)), 'YYYY-MM')                   AS Ano_Mes,
+    'T' & Ceil(Month(Date($(vDataMin) + IterNo() - 1)) / 3)                         AS Trimestre,
+    WeekDay(Date($(vDataMin) + IterNo() - 1))                                       AS Dia_Semana
+AUTOGENERATE 1
+WHILE $(vDataMin) + IterNo() - 1 <= $(vDataMax);
+
+LET vDataMin = Null();
+LET vDataMax = Null();
+
+
+// ============================================================================
+// 3. Expressoes de KPI recomendadas para Itens Mestres (Qlik Sense)
+// ============================================================================
+//
+// Total de Chamados:
+//   Count(DISTINCT ID_Chamado)
+//
+// Chamados Resolvidos:
+//   Sum(Flag_Resolvido)
+//
+// Cumprimento de SLA (%):
+//   Num(Sum(Flag_No_Prazo) / Sum(Flag_Resolvido), '#.##0,0%')
+//
+// MTTR Medio (Horas):
+//   Num(Avg({<Status={'Resolvido'}>} Tempo_Resolucao_Horas), '#.##0,0') & ' h'
+//
+// Backlog em Aberto:
+//   Sum(Flag_Backlog)
+//
+// Chamados Criticos e Alta:
+//   Sum(Flag_Critico_Alta)
+//
+// Chamados Fora do Prazo:
+//   Sum(Flag_Fora_Prazo)
+//
+// SLA por Tecnico (grafico de barras):
+//   Dimensao : Tecnico
+//   Medida   : Sum(Flag_No_Prazo) / Sum(Flag_Resolvido)
+// ============================================================================

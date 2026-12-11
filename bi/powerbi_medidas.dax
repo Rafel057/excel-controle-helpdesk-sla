@@ -1,0 +1,112 @@
+/*
+===============================================================================
+Medidas DAX - Gestao de Chamados de TI e SLA (Power BI)
+Tabela Fato      : Base_Chamados (importada de bi/base_chamados_bi.csv)
+Tabela Dimensao  : dCalendario (relacionada por dCalendario[Data] -> Base_Chamados[Data_Abertura_Dia])
+===============================================================================
+*/
+
+/* ---------------------------------------------------------------------------
+   Tabela Calendario sugerida (criar como Nova Tabela no Power BI):
+
+   dCalendario =
+   ADDCOLUMNS(
+       CALENDAR(DATE(2026, 7, 1), DATE(2026, 12, 31)),
+       "Ano", YEAR([Date]),
+       "Mes_Num", MONTH([Date]),
+       "Mes_Nome", FORMAT([Date], "mmm/yyyy", "pt-BR"),
+       "Mes_Ref", FORMAT([Date], "yyyy-mm"),
+       "Trimestre", "T" & QUARTER([Date])
+   )
+
+   Nota: crie a coluna calculada Data_Abertura_Dia = INT(Base_Chamados[Data_Abertura])
+   em Base_Chamados (tipo Data) e relacione dCalendario[Date] (1) -> Base_Chamados[Data_Abertura_Dia] (*).
+--------------------------------------------------------------------------- */
+
+-- 1. Volume total de chamados registrados
+Total Chamados =
+COUNTROWS(Base_Chamados)
+
+
+-- 2. Quantidade de chamados com status Resolvido
+Chamados Resolvidos =
+CALCULATE(
+    COUNTROWS(Base_Chamados),
+    Base_Chamados[Status] = "Resolvido"
+)
+
+
+-- 3. Quantidade de chamados resolvidos dentro da meta de SLA
+Chamados No Prazo =
+CALCULATE(
+    COUNTROWS(Base_Chamados),
+    Base_Chamados[Status_SLA] = "No Prazo"
+)
+
+
+-- 4. Quantidade de chamados resolvidos fora da meta de SLA
+Chamados Fora do Prazo =
+CALCULATE(
+    COUNTROWS(Base_Chamados),
+    Base_Chamados[Status_SLA] = "Fora do Prazo"
+)
+
+
+-- 5. Percentual de cumprimento de SLA sobre chamados resolvidos (formatar como 0,0%)
+% SLA Cumprido =
+DIVIDE(
+    [Chamados No Prazo],
+    [Chamados Resolvidos],
+    0
+)
+
+
+-- 6. Tempo medio de resolucao - MTTR em horas (formatar como 0,0)
+MTTR (Horas) =
+CALCULATE(
+    AVERAGE(Base_Chamados[Tempo_Resolucao_Horas]),
+    Base_Chamados[Status] = "Resolvido"
+)
+
+
+-- 7. Backlog atual (chamados abertos ou em andamento)
+Backlog Atual =
+CALCULATE(
+    COUNTROWS(Base_Chamados),
+    Base_Chamados[Status] <> "Resolvido"
+)
+
+
+-- 8. Volume de chamados com prioridade Critica
+Chamados Críticos =
+CALCULATE(
+    COUNTROWS(Base_Chamados),
+    Base_Chamados[Prioridade] = "Crítica"
+)
+
+
+-- 9. Volume consolidado de prioridades Critica e Alta (alinhado ao card do Excel)
+Chamados Críticos e Alta =
+CALCULATE(
+    COUNTROWS(Base_Chamados),
+    Base_Chamados[Prioridade] IN { "Crítica", "Alta" }
+)
+
+
+-- 10. Cumprimento de SLA no mes imediatamente anterior (formatar como 0,0%)
+SLA Mês Anterior =
+CALCULATE(
+    [% SLA Cumprido],
+    DATEADD(dCalendario[Date], -1, MONTH)
+)
+
+
+-- 11. Variacao mensal de SLA em pontos percentuais - MoM (formatar como +0,0%;-0,0%;0,0%)
+Variação SLA MoM =
+VAR _SlaAtual = [% SLA Cumprido]
+VAR _SlaAnterior = [SLA Mês Anterior]
+RETURN
+    IF(
+        NOT ISBLANK(_SlaAnterior),
+        _SlaAtual - _SlaAnterior
+    )

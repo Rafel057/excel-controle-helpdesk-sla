@@ -1,0 +1,17 @@
+# Arquivos temporarios do Microsoft Excel
+~$*.xlsx
+~$*.xlsm
+*.tmp
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+.pytest_cache/
+
+# Sistema operacional
+.DS_Store
+Thumbs.db
+desktop.ini
