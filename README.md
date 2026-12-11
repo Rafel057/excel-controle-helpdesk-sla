@@ -2,6 +2,8 @@
 
 Solução completa e reproduzível para controle operacional de Service Desk / Helpdesk de TI, monitoramento de cumprimento de SLA, tempo médio de resolução (MTTR) e gestão de backlog ao longo de 6 meses de histórico (Jul/2026 a Dez/2026).
 
+**Acesso rápido:** [Abrir planilha no Google Sheets](https://docs.google.com/spreadsheets/d/1zn0gBqmSKGv0hO6ZBaX54__rpLiw6hhb5GZ8ajQ6yD8/edit) · [Baixar arquivo Excel (.xlsx)](planilha/gestao_chamados_ti_sla.xlsx)
+
 ![Prévia do Painel](assets/dashboard_preview.png)
 
 ## Visão Geral do Projeto
